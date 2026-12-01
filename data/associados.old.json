@@ -1,0 +1,30 @@
+[
+  {
+    "id": "001",
+    "nome": "Exemplo Usuario",
+    "nascimento": "01/01/2000",
+    "cpf": "000.000.000-00",
+    "rg": "0000000",
+    "estado_civil": "Solteiro",
+    "profissao": "Exemplo",
+    "endereco": "Rua Exemplo",
+    "filiado": "01/01/2025",
+    "foto": "001.jpg",
+    "filhos": [],
+    "conjuge": ""
+  },
+  {
+    "id": "001",
+    "nome": "Exemplo Usuario",
+    "nascimento": "01/01/2000",
+    "cpf": "000.000.000-00",
+    "rg": "0000000",
+    "estado_civil": "Solteiro",
+    "profissao": "Exemplo",
+    "endereco": "Rua Exemplo",
+    "filiado": "01/01/2025",
+    "foto": "001.jpg",
+    "filhos": [],
+    "conjuge": ""
+  }
+]
