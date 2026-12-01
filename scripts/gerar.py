@@ -30,7 +30,9 @@ Saídas:
 import logging
 import json
 import os
+import re
 import time
+from pathlib import Path
 
 from logging.handlers import RotatingFileHandler
 
@@ -126,22 +128,36 @@ ESTATISTICAS = {
 
 
 def validar_foto(nome_foto: str) -> bool:
-    """
-    Verifica se a foto informada existe no diretório de fotos.
+    """Valida existência, tipo, extensão e localização segura da foto."""
+    if not isinstance(nome_foto, str) or not nome_foto.strip():
+        logging.warning("Foto não informada.")
+        return False
 
-    Args:
-        nome_foto: Nome do arquivo da foto.
+    extensoes_permitidas = {".jpg", ".jpeg", ".png"}
+    pasta_fotos = Path(FOTOS_DIR).resolve()
+    caminho = (pasta_fotos / nome_foto).resolve()
 
-    Returns:
-        True se a foto existir, False caso contrário.
-    """
-    caminho = os.path.join(FOTOS_DIR, nome_foto)
+    # Impede caminhos absolutos e tentativas de sair da pasta fotos.
+    if caminho.parent != pasta_fotos:
+        logging.warning("Caminho de foto inválido (fora da pasta fotos).")
+        return False
 
-    if not os.path.exists(caminho):
-        logging.warning(f"Foto não encontrada: {nome_foto}")
+    if caminho.suffix.lower() not in extensoes_permitidas:
+        logging.warning("Extensão de foto não permitida: %s", caminho.suffix)
+        return False
+
+    if not caminho.is_file():
+        logging.warning("Foto ausente ou não é arquivo: %s", caminho.name)
         return False
 
     return True
+
+
+def validar_id(identificador) -> bool:
+    """Aceita IDs numéricos ou alfanuméricos seguros para nomes de arquivo."""
+    if identificador is None:
+        return False
+    return bool(re.fullmatch(r"[A-Za-z0-9_-]+", str(identificador)))
 
 
 def salvar_arquivo(caminho: str, conteudo: str) -> None:
@@ -180,8 +196,13 @@ def carregar_associados_json() -> list:
     with open(JSON_PATH, "r", encoding="utf-8") as f:
         dados = json.load(f)
 
-    logging.info(f"{len(dados)} associados carregados do JSON")
+    if not isinstance(dados, list):
+        raise ValueError("O arquivo JSON deve conter uma lista de associados.")
 
+    if not all(isinstance(item, dict) for item in dados):
+        raise ValueError("Cada associado no JSON deve ser um objeto.")
+
+    logging.info("%s associados carregados do JSON", len(dados))
     return dados
 
 
@@ -231,18 +252,21 @@ def escape_latex(text: str) -> str:
 
     text = str(text)
 
-    return (
-        text.replace("\\", "\\textbackslash{}")
-        .replace("&", "\\&")
-        .replace("%", "\\%")
-        .replace("$", "\\$")
-        .replace("#", "\\#")
-        .replace("_", "\\_")
-        .replace("{", "\\{")
-        .replace("}", "\\}")
-        .replace("~", "\\textasciitilde{}")
-        .replace("^", "\\textasciicircum{}")
-    )
+    # Mapeamento por caractere: evita que substituições posteriores
+    # alterem os caracteres inseridos pelas substituições anteriores.
+    substituicoes = {
+        "\\": r"\textbackslash{}",
+        "&": r"\&",
+        "%": r"\%",
+        "$": r"\$",
+        "#": r"\#",
+        "_": r"\_",
+        "{": r"\{",
+        "}": r"\}",
+        "~": r"\textasciitilde{}",
+        "^": r"\textasciicircum{}",
+    }
+    return "".join(substituicoes.get(caractere, caractere) for caractere in text)
 
 
 def imprimir_relatorio_final() -> None:
@@ -378,6 +402,7 @@ def renderizar_pagamento(template_texto: str, associado: dict) -> str:
         filhos_tex = "~"
 
     conjuge = associado.get("conjuge", "")
+    conjuge = str(conjuge) if conjuge is not None else ""
     conjuge_tex = escape_latex(conjuge) if conjuge.strip() else "~"
 
     dados = {
@@ -594,15 +619,48 @@ def processar_associados() -> None:
     logging.info("[INIT] Carregando JSON")
     associados = carregar_associados_json()
 
+    # Reinicia métricas para permitir chamadas repetidas no mesmo processo.
+    for chave in ESTATISTICAS:
+        ESTATISTICAS[chave] = 0
+
     ESTATISTICAS["total"] = len(associados)
-    logging.info(f"[INIT] Total de associados: {len(associados)}")
+    logging.info("[INIT] Total de associados: %s", len(associados))
+
+    # Validação antecipada: IDs únicos e seguros e fotos válidas.
+    ids_encontrados = set()
+    associados_validos = []
+    for associado in associados:
+        identificador = associado.get("id")
+        id_texto = str(identificador) if identificador is not None else ""
+
+        if not validar_id(identificador):
+            ESTATISTICAS["ids_invalidos"] += 1
+            ESTATISTICAS["erros"] += 1
+            logging.error("[VALIDAÇÃO] ID ausente ou inválido; registro ignorado.")
+            continue
+
+        if id_texto in ids_encontrados:
+            ESTATISTICAS["ids_invalidos"] += 1
+            ESTATISTICAS["erros"] += 1
+            logging.error("[VALIDAÇÃO] ID duplicado %s; registro ignorado.", id_texto)
+            continue
+
+        ids_encontrados.add(id_texto)
+
+        if not validar_foto(associado.get("foto", "")):
+            ESTATISTICAS["fotos_invalidas"] += 1
+            ESTATISTICAS["erros"] += 1
+            logging.error("[VALIDAÇÃO %s] Foto inválida; registro ignorado.", id_texto)
+            continue
+
+        associados_validos.append(associado)
 
     conteudo_main = ""
     i = 0
 
-    while i < len(associados):
-        # Cada iteração processa no máximo 2 associados por página
-        par = associados[i : i + 2]
+    while i < len(associados_validos):
+        # Cada iteração processa no máximo 2 associados por página.
+        par = associados_validos[i : i + 2]
         i += 2
 
         bloco_pagina = "\\noindent\n"
@@ -612,8 +670,16 @@ def processar_associados() -> None:
             logging.info(f"[ASSOCIADO {id_}] Processando frente e verso")
 
             try:
-                gerar_frente(associado, template_frente)
-                gerar_pagamento(associado, template_pagamento)
+                arquivo_frente = gerar_frente(associado, template_frente)
+                arquivo_pagamento = gerar_pagamento(associado, template_pagamento)
+
+                if not arquivo_frente or not arquivo_pagamento:
+                    ESTATISTICAS["erros"] += 1
+                    logging.error(
+                        "[ASSOCIADO %s] Geração incompleta; não será incluído no PDF.",
+                        id_,
+                    )
+                    continue
 
                 ESTATISTICAS["sucesso"] += 1
 
@@ -630,7 +696,7 @@ def processar_associados() -> None:
 
             except Exception as e:
                 ESTATISTICAS["erros"] += 1
-                logging.exception(f"[ASSOCIADO {id_}] ERRO: {e}")
+                logging.exception("[ASSOCIADO %s] ERRO durante geração: %s", id_, e)
 
         bloco_pagina += "\n\\newpage\n"
         conteudo_main += bloco_pagina
