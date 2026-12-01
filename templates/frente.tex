@@ -1,0 +1,85 @@
+\noindent
+\setlength{\fboxrule}{0.6pt}
+\fcolorbox{green!60!black}{green!9}{%
+\begin{minipage}[t][7.5cm][t]{11cm}
+
+%===================== CABEÇALHO =====================
+\begin{center}
+\includegraphics[
+width=11cm,
+height=1.5cm,
+keepaspectratio
+]{../fotos/Timbre.png}
+
+\vspace{1mm}
+
+{\Large\bfseries\color{green!60!black}
+\MakeUppercase{<<nome>>}}
+%\vspace{-2mm}
+\end{center}
+
+\hrule
+
+%===================== CONTEÚDO =====================
+\begin{minipage}[c]{3.2cm}
+\centering
+
+\fbox{
+\includegraphics[
+width=3.1cm,
+height=4.1cm,
+keepaspectratio
+]{../fotos/<<foto>>}
+}
+
+\vspace{1mm}
+
+\colorbox{green!15}{
+\parbox{2.8cm}{
+\centering
+\textbf{Inscrição}\\
+\Large\bfseries <<id>>
+}}
+
+\end{minipage}
+\hfill
+\begin{minipage}[c]{7.2cm}
+\small
+
+\renewcommand{\arraystretch}{1.2}
+
+\vspace{-1cm}
+\begin{tabular}{|p{2.5cm}|p{4cm}|}
+\hline
+\textbf{Nascimento} & <<nascimento>> \\
+\hline
+\textbf{CPF} & <<cpf>> \\
+\hline
+\textbf{RG} & <<rg>> \\
+\hline
+\textbf{Estado Civil} & <<estado_civil>> \\
+\hline
+\textbf{Profissão} & <<profissao>> \\
+\hline
+\textbf{Filiado em} & <<filiado>> \\
+\hline
+\textbf{Endereço} & <<endereco>> \\
+\hline
+\end{tabular}
+
+\end{minipage}
+
+
+%===================== RODAPÉ =====================
+\vfill
+\vspace{-5mm}
+\begin{center}
+
+\textbf{<<presidente>>}
+
+{\footnotesize Presidente}
+
+\end{center}
+
+\end{minipage}
+}
