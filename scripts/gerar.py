@@ -1,0 +1,686 @@
+"""
+Sistema de geração de carteirinhas de associados.
+
+Descrição:
+    Gera arquivos LaTeX para impressão de carteirinhas de associados
+    a partir de dados armazenados em um arquivo JSON.
+
+Fluxo:
+    1. Carrega os associados do JSON.
+    2. Carrega os templates LaTeX.
+    3. Renderiza os dados dos associados.
+    4. Gera arquivos .tex individuais.
+    5. Monta o arquivo main.tex final.
+    6. Emite relatório de execução.
+
+Entradas:
+    - data/associados.json
+    - templates/frente.tex
+    - templates/pagamento.tex
+    - templates/main.tex
+    - fotos/
+
+Saídas:
+    - gerados/frente_*.tex
+    - gerados/pagamento_*.tex
+    - gerados/main.tex
+    - logs/sistema.log
+"""
+
+import logging
+import json
+import os
+import time
+
+from logging.handlers import RotatingFileHandler
+
+# Diretório raiz do projeto.
+# Utilizado como base para localizar templates, fotos,
+# arquivos JSON, logs e arquivos gerados.
+BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+# =========================================================
+# CONFIGURAÇÃO DE LOGGING
+# =========================================================
+
+# Diretórios utilizados pela aplicação.
+FOTOS_DIR = os.path.join(BASE_DIR, "fotos")
+LOG_DIR = os.path.join(BASE_DIR, "logs")
+GERADOS_DIR = os.path.join(BASE_DIR, "gerados")
+
+# Garante que as pastas existam antes do processamento.
+os.makedirs(LOG_DIR, exist_ok=True)
+os.makedirs(GERADOS_DIR, exist_ok=True)
+
+# Arquivo principal de log da aplicação.
+LOG_PATH = os.path.join(LOG_DIR, "sistema.log")
+
+# Formato padrão das mensagens de log.
+formatter = logging.Formatter("%(asctime)s [%(levelname)s] [%(module)s] %(message)s")
+
+# Handler responsável por gravar logs em arquivo.
+# Quando o arquivo atingir 5 MB será criado um backup
+# automaticamente, mantendo até 10 arquivos antigos.
+file_handler = RotatingFileHandler(
+    LOG_PATH,
+    maxBytes=5 * 1024 * 1024,
+    backupCount=10,
+    encoding="utf-8",
+)
+
+file_handler.setFormatter(formatter)
+
+# Handler responsável pela exibição dos logs no terminal.
+console_handler = logging.StreamHandler()
+console_handler.setFormatter(formatter)
+
+# Configuração global do sistema de logs.
+logging.basicConfig(
+    level=logging.INFO,
+    handlers=[
+        file_handler,
+        console_handler,
+    ],
+)
+
+# Marca o instante inicial da execução para cálculo
+# do tempo total de processamento.
+inicio = time.time()
+
+
+# =========================================================
+# CONFIGURAÇÕES DA APLICAÇÃO
+# =========================================================
+
+# Caminho do arquivo JSON contendo os dados dos associados.
+JSON_PATH = os.path.join(BASE_DIR, "data", "associados.json")
+
+# Nome do presidente exibido nos documentos gerados.
+PRESIDENTE = "Alex Temoteo da Silva"
+
+# Estrutura utilizada para consolidar métricas da execução.
+#
+# Campos:
+#   total            -> registros carregados do JSON
+#   sucesso          -> registros processados com sucesso
+#   erros            -> falhas durante o processamento
+#   fotos_invalidas  -> fotos inexistentes ou inválidas
+#   ids_invalidos    -> registros sem identificador válido
+ESTATISTICAS = {
+    "total": 0,
+    "sucesso": 0,
+    "erros": 0,
+    "fotos_invalidas": 0,
+    "ids_invalidos": 0,
+}
+
+
+# =========================================================
+# UTILITÁRIOS
+# =========================================================
+#
+# Funções auxiliares utilizadas em diversas etapas do
+# processamento, incluindo validação de arquivos,
+# leitura de dados e persistência de conteúdo.
+#
+
+
+def validar_foto(nome_foto: str) -> bool:
+    """
+    Verifica se a foto informada existe no diretório de fotos.
+
+    Args:
+        nome_foto: Nome do arquivo da foto.
+
+    Returns:
+        True se a foto existir, False caso contrário.
+    """
+    caminho = os.path.join(FOTOS_DIR, nome_foto)
+
+    if not os.path.exists(caminho):
+        logging.warning(f"Foto não encontrada: {nome_foto}")
+        return False
+
+    return True
+
+
+def salvar_arquivo(caminho: str, conteudo: str) -> None:
+    """
+    Salva conteúdo textual em um arquivo.
+
+    Args:
+        caminho: Caminho completo do arquivo.
+        conteudo: Conteúdo a ser gravado.
+    """
+    with open(caminho, "w", encoding="utf-8") as f:
+        f.write(conteudo)
+
+    logging.debug(f"Arquivo salvo: {caminho}")
+
+
+def carregar_associados_json() -> list:
+    """
+    Carrega os dados dos associados a partir do arquivo JSON.
+
+    Returns:
+        Lista de associados carregados.
+
+    Raises:
+        FileNotFoundError:
+            Caso o arquivo de dados não exista.
+
+        json.JSONDecodeError:
+            Caso o conteúdo do JSON esteja inválido.
+    """
+    logging.info("Lendo arquivo JSON...")
+
+    if not os.path.exists(JSON_PATH):
+        raise FileNotFoundError(f"JSON não encontrado: {JSON_PATH}")
+
+    with open(JSON_PATH, "r", encoding="utf-8") as f:
+        dados = json.load(f)
+
+    logging.info(f"{len(dados)} associados carregados do JSON")
+
+    return dados
+
+
+def carregar_template(nome_arquivo: str) -> str:
+    """
+    Carrega um arquivo de template LaTeX do diretório templates.
+
+    Args:
+        nome_arquivo: Nome do arquivo de template.
+
+    Returns:
+        Conteúdo completo do template.
+    """
+    caminho = os.path.join(BASE_DIR, "templates", nome_arquivo)
+
+    logging.debug(f"[TEMPLATE] Carregando: {caminho}")
+
+    with open(caminho, "r", encoding="utf-8") as f:
+        conteudo = f.read()
+
+    logging.debug(f"[TEMPLATE] {nome_arquivo} carregado ({len(conteudo)} chars)")
+
+    return conteudo
+
+
+def escape_latex(text: str) -> str:
+    """
+    Escapa caracteres especiais do LaTeX.
+
+    Converte caracteres reservados pelo LaTeX para suas
+    representações seguras, evitando erros de compilação
+    ao inserir dados vindos do JSON.
+
+    Exemplos:
+        João & Maria -> João \\& Maria
+        valor_1 -> valor\\_1
+
+    Args:
+        text: Texto a ser sanitizado.
+
+    Returns:
+        Texto compatível com LaTeX.
+    """
+
+    if not text:
+        return ""
+
+    text = str(text)
+
+    return (
+        text.replace("\\", "\\textbackslash{}")
+        .replace("&", "\\&")
+        .replace("%", "\\%")
+        .replace("$", "\\$")
+        .replace("#", "\\#")
+        .replace("_", "\\_")
+        .replace("{", "\\{")
+        .replace("}", "\\}")
+        .replace("~", "\\textasciitilde{}")
+        .replace("^", "\\textasciicircum{}")
+    )
+
+
+def imprimir_relatorio_final() -> None:
+    """
+    Exibe no log um resumo da execução.
+
+    O relatório apresenta métricas consolidadas do
+    processamento, incluindo quantidade de registros,
+    sucessos, erros e validações realizadas.
+    """
+    separador = "=" * 40
+
+    logging.info(separador)
+    logging.info("RESUMO DA EXECUÇÃO")
+    logging.info(separador)
+
+    logging.info(f"Associados carregados: {ESTATISTICAS['total']}")
+
+    logging.info(f"Processados com sucesso: {ESTATISTICAS['sucesso']}")
+
+    logging.info(f"Erros: {ESTATISTICAS['erros']}")
+
+    logging.info(f"Fotos inválidas: {ESTATISTICAS['fotos_invalidas']}")
+
+    logging.info(f"IDs inválidos: {ESTATISTICAS['ids_invalidos']}")
+
+    logging.info(separador)
+
+
+# =========================================================
+# RENDERIZAÇÃO (substituição simples de strings)
+# =========================================================
+
+
+def renderizar_frente(template_texto: str, associado: dict) -> str:
+    """
+    Renderiza o template da frente da carteirinha.
+
+    Substitui os placeholders do template pelos dados do
+    associado, aplicando escape de caracteres especiais
+    para evitar erros de compilação no LaTeX.
+
+    Placeholders suportados:
+        <<nome>>
+        <<nascimento>>
+        <<cpf>>
+        <<rg>>
+        <<estado_civil>>
+        <<profissao>>
+        <<endereco>>
+        <<filiado>>
+        <<id>>
+        <<presidente>>
+        <<foto>>
+
+    Observação:
+        O campo 'foto' não é escapado, pois representa o
+        caminho da imagem utilizada diretamente pelo LaTeX.
+
+    Args:
+        template_texto: Conteúdo do template da frente.
+        associado: Dicionário contendo os dados do associado.
+
+    Returns:
+        str: Template renderizado com os dados substituídos.
+    """
+
+    associado_limpo = {
+        "nome": escape_latex(associado.get("nome", "")),
+        "nascimento": escape_latex(associado.get("nascimento", "")),
+        "cpf": escape_latex(associado.get("cpf", "")),
+        "rg": escape_latex(associado.get("rg", "")),
+        "estado_civil": escape_latex(associado.get("estado_civil", "")),
+        "profissao": escape_latex(associado.get("profissao", "")),
+        "endereco": escape_latex(associado.get("endereco", "")),
+        "filiado": escape_latex(associado.get("filiado", "")),
+        "id": escape_latex(associado.get("id", "")),
+        "presidente": escape_latex(PRESIDENTE),
+        # Caminho da foto utilizado pelo comando
+        # \includegraphics do LaTeX.
+        # Não deve passar pelo processo de escape.
+        "foto": associado.get("foto", ""),
+    }
+
+    # Substitui todos os placeholders encontrados
+    # no template pelos respectivos valores.
+    for chave, valor in associado_limpo.items():
+        template_texto = template_texto.replace(
+            f"<<{chave}>>",
+            str(valor),
+        )
+
+    return template_texto
+
+
+def renderizar_pagamento(template_texto: str, associado: dict) -> str:
+    """
+    Renderiza o template da página de pagamento da carteirinha.
+
+    Substitui os placeholders do template pelos dados do associado,
+    tratando especificamente os campos 'filhos' e 'conjuge', que
+    podem vir vazios ou em diferentes formatos.
+
+    Regras de formatação:
+        - filhos:
+            * Se for lista, cada nome é escapado e separado por linha (\\).
+            * Se for string, é usado diretamente após escape.
+            * Se vazio, é substituído por "~" (placeholder LaTeX).
+
+        - conjuge:
+            * Se existir valor, aplica escape.
+            * Se vazio, usa "~".
+
+    Placeholders suportados:
+        <<filhos>>
+        <<conjuge>>
+
+    Args:
+        template_texto: Conteúdo do template de pagamento.
+        associado: Dicionário com dados do associado.
+
+    Returns:
+        str: Template renderizado com os dados substituídos.
+    """
+
+    filhos = associado.get("filhos", [])
+
+    if isinstance(filhos, list) and filhos:
+        filhos_tex = r" \\ ".join(escape_latex(filho) for filho in filhos)
+    elif isinstance(filhos, str) and filhos.strip():
+        filhos_tex = escape_latex(filhos)
+    else:
+        filhos_tex = "~"
+
+    conjuge = associado.get("conjuge", "")
+    conjuge_tex = escape_latex(conjuge) if conjuge.strip() else "~"
+
+    dados = {
+        "filhos": filhos_tex,
+        "conjuge": conjuge_tex,
+    }
+
+    # Substitui placeholders do template pelos valores formatados
+    for chave, valor in dados.items():
+        template_texto = template_texto.replace(
+            f"<<{chave}>>",
+            str(valor),
+        )
+
+    return template_texto
+
+
+def renderizar_main(template_texto: str, conteudo: str) -> str:
+    """
+    Insere o conteúdo gerado no template principal (main.tex).
+
+    Substitui o placeholder <<conteudo>> pelo conteúdo final
+    já renderizado das carteirinhas.
+
+    Args:
+        template_texto: Template principal do documento LaTeX.
+        conteudo: Bloco completo com as páginas geradas.
+
+    Returns:
+        str: Template final pronto para compilação.
+    """
+
+    return template_texto.replace("<<conteudo>>", conteudo)
+
+
+# =========================================================
+# GERAÇÃO DE ARQUIVOS
+# =========================================================
+
+
+def gerar_frente(associado: dict, template_texto: str) -> str | None:
+    """
+    Gera o arquivo LaTeX da frente da carteirinha do associado.
+
+    Processo:
+        1. Valida se o associado possui um ID.
+        2. Renderiza o template da frente com os dados do associado.
+        3. Salva o resultado em um arquivo .tex no diretório de saída.
+        4. Registra logs de sucesso ou erro.
+
+    O nome do arquivo gerado segue o padrão:
+        frente_<id>.tex
+
+    Args:
+        associado: Dicionário com os dados do associado.
+        template_texto: Template LaTeX da frente da carteirinha.
+
+    Returns:
+        str | None:
+            Nome do arquivo gerado em caso de sucesso,
+            ou None caso ocorra erro ou ID inválido.
+
+    Observação:
+        Falhas são registradas no log e não interrompem
+        necessariamente o fluxo geral do sistema.
+    """
+
+    try:
+        id_ = associado.get("id")
+
+        if not id_:
+            logging.error("[FRENTE] Associado sem ID")
+            return None
+
+        conteudo = renderizar_frente(template_texto, associado)
+
+        nome_arquivo = f"frente_{id_}.tex"
+        caminho = os.path.join(GERADOS_DIR, nome_arquivo)
+
+        salvar_arquivo(caminho, conteudo)
+
+        logging.info(f"[FRENTE {id_}] gerado com sucesso")
+
+        return nome_arquivo
+
+    except Exception as e:
+        logging.exception(f"[FRENTE] erro: {e}")
+        return None
+
+
+def gerar_pagamento(associado: dict, template_texto: str) -> str | None:
+    """
+    Gera o arquivo LaTeX da página de pagamento da carteirinha do associado.
+
+    Processo:
+        1. Valida se o associado possui um ID.
+        2. Renderiza o template de pagamento com os dados do associado
+           (incluindo filhos e cônjuge).
+        3. Salva o resultado em um arquivo .tex no diretório de saída.
+        4. Registra logs de sucesso ou erro.
+
+    O nome do arquivo gerado segue o padrão:
+        pagamento_<id>.tex
+
+    Args:
+        associado: Dicionário com os dados do associado.
+        template_texto: Template LaTeX da página de pagamento.
+
+    Returns:
+        str | None:
+            Nome do arquivo gerado em caso de sucesso,
+            ou None caso ocorra erro ou ID inválido.
+
+    Observação:
+        Falhas são registradas no log e não interrompem
+        necessariamente o fluxo geral do sistema.
+    """
+
+    try:
+        id_ = associado.get("id")
+        if not id_:
+            logging.error("[PAGAMENTO] Associado sem ID")
+            return None
+
+        conteudo = renderizar_pagamento(template_texto, associado)
+        nome_arquivo = f"pagamento_{id_}.tex"
+        caminho = os.path.join(GERADOS_DIR, nome_arquivo)
+        salvar_arquivo(caminho, conteudo)
+
+        logging.info(f"[PAGAMENTO {id_}] gerado com sucesso")
+        return nome_arquivo
+
+    except Exception as e:
+        logging.exception(f"[PAGAMENTO] erro: {e}")
+        return None
+
+
+def montar_bloco(id_: str) -> str:
+    """
+    Monta o bloco LaTeX de exibição da carteirinha.
+
+    Cria duas colunas lado a lado contendo:
+        - frente do associado
+        - página de pagamento
+
+    O bloco é formatado para impressão, usando minipages
+    no LaTeX para manter as duas partes alinhadas na mesma página.
+
+    Args:
+        id_: Identificador do associado usado para referenciar
+             os arquivos gerados (frente e pagamento).
+
+    Returns:
+        str: Bloco LaTeX pronto para inserção no documento principal.
+    """
+
+    return f"""
+\\noindent
+\\begin{{minipage}}[t][0.48\\textheight][t]{{0.48\\textwidth}}
+    \\input{{frente_{id_}}}
+\\end{{minipage}}%
+\\begin{{minipage}}[t][0.48\\textheight][t]{{0.48\\textwidth}}
+    \\input{{pagamento_{id_}}}
+\\end{{minipage}}
+
+\\vspace{{0.5cm}}
+"""
+
+
+# =========================================================
+# PROCESSAMENTO PRINCIPAL
+# =========================================================
+
+
+def processar_associados() -> None:
+    """
+    Executa o fluxo principal de geração das carteirinhas.
+
+    Este é o pipeline central do sistema, responsável por:
+        1. Garantir a existência dos diretórios de saída.
+        2. Carregar os templates LaTeX (frente, pagamento e main).
+        3. Carregar os dados dos associados a partir do JSON.
+        4. Processar os associados em pares (2 por página).
+        5. Gerar arquivos individuais de frente e pagamento.
+        6. Montar o conteúdo final do documento main.tex.
+        7. Gerar relatório final de execução.
+
+    Estrutura de processamento:
+        - Cada página contém até 2 associados.
+        - Para cada associado são gerados dois arquivos:
+            * frente_<id>.tex
+            * pagamento_<id>.tex
+        - Esses arquivos são incluídos no main.tex.
+
+    Tratamento de erros:
+        - Erros individuais não interrompem o processamento geral.
+        - Falhas são registradas em log e contabilizadas em ESTATISTICAS.
+
+    Efeitos colaterais:
+        - Cria arquivos .tex no diretório de saída.
+        - Atualiza o dicionário global ESTATISTICAS.
+        - Gera o arquivo final main.tex.
+        - Escreve logs de execução.
+    """
+
+    logging.info("[INIT] Garantindo pastas de saída")
+    os.makedirs(GERADOS_DIR, exist_ok=True)
+
+    logging.info("[INIT] Carregando templates")
+    template_frente = carregar_template("frente.tex")
+    template_pagamento = carregar_template("pagamento.tex")
+    template_main = carregar_template("main.tex")
+
+    logging.info("[INIT] Carregando JSON")
+    associados = carregar_associados_json()
+
+    ESTATISTICAS["total"] = len(associados)
+    logging.info(f"[INIT] Total de associados: {len(associados)}")
+
+    conteudo_main = ""
+    i = 0
+
+    while i < len(associados):
+        # Cada iteração processa no máximo 2 associados por página
+        par = associados[i : i + 2]
+        i += 2
+
+        bloco_pagina = "\\noindent\n"
+
+        for associado in par:
+            id_ = associado.get("id", "SEM_ID")
+            logging.info(f"[ASSOCIADO {id_}] Processando frente e verso")
+
+            try:
+                gerar_frente(associado, template_frente)
+                gerar_pagamento(associado, template_pagamento)
+
+                ESTATISTICAS["sucesso"] += 1
+
+                bloco_pagina += f"""
+\\begin{{minipage}}[c][0.45\\textheight][c]{{0.48\\textwidth}}
+\\input{{frente_{id_}}}
+\\end{{minipage}}
+\\hspace{{0.04\\textwidth}}
+\\begin{{minipage}}[c][0.45\\textheight][c]{{0.48\\textwidth}}
+\\input{{pagamento_{id_}}}
+\\end{{minipage}}
+
+\\vspace{{0.1cm}}"""
+
+            except Exception as e:
+                ESTATISTICAS["erros"] += 1
+                logging.exception(f"[ASSOCIADO {id_}] ERRO: {e}")
+
+        bloco_pagina += "\n\\newpage\n"
+        conteudo_main += bloco_pagina
+
+    caminho_main = os.path.join(GERADOS_DIR, "main.tex")
+    main_renderizado = renderizar_main(template_main, conteudo_main)
+    salvar_arquivo(caminho_main, main_renderizado)
+
+    logging.info("[MAIN] main.tex gerado com sucesso!")
+    imprimir_relatorio_final()
+
+
+# =========================================================
+# ENTRYPOINT
+# =========================================================
+if __name__ == "__main__":
+    """
+    Ponto de entrada do sistema.
+
+    Executa o fluxo principal de geração das carteirinhas:
+        1. Inicia o processamento dos associados.
+        2. Registra logs de início e fim da execução.
+        3. Captura e registra erros globais não tratados.
+        4. Garante a geração do relatório final mesmo em caso de falha.
+
+    Garantias:
+        - O relatório final sempre será exibido (bloco finally).
+        - Erros globais são contabilizados em ESTATISTICAS.
+        - O tempo total de execução é registrado no log.
+
+    Observação:
+        Este bloco executa apenas quando o arquivo é rodado
+        diretamente (não quando importado como módulo).
+    """
+
+    try:
+        logging.info("Iniciando geração das carteirinhas...")
+        processar_associados()
+        logging.info("Processo finalizado com sucesso!")
+
+    except Exception as e:
+        ESTATISTICAS.setdefault("erros", 0)
+        ESTATISTICAS["erros"] += 1
+
+        logging.exception(f"Erro durante execução do sistema: {e}")
+
+    finally:
+        try:
+            imprimir_relatorio_final()
+        except Exception as e:
+            logging.exception(f"Erro ao gerar relatório final: {e}")
+
+        logging.info(f"Tempo total de execução: {time.time() - inicio:.2f}s")
