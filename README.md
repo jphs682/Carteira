@@ -1,451 +1,133 @@
-<!-- markdownlint-disable MD025 -->
+# Carteira — geração local de carteirinhas
 
-# Sistema de Geração de Carteirinhas em LaTeX
+Aplicação em evolução para preparar e gerar carteirinhas de associados usando Python e modelos LaTeX.
 
-Sistema em Python para gerar carteirinhas automaticamente usando:
+> **Escopo:** gerar carteirinhas. Este projeto não é um sistema administrativo da associação.
 
-- JSON
-- Templates LaTeX
-- Geração automática de arquivos `.tex`
-- Compilação PDF com `pdflatex`
+## Situação atual
 
----
+O repositório contém o gerador Python legado e os templates LaTeX. A fundação de segurança local está sendo aplicada: os dados, fotos, logs e arquivos gerados ficam fora do clone do Git, em diretório privado do usuário.
 
-## 📁 Estrutura do Projeto
+A interface web local, autenticação, banco SQLCipher, integração TPM, isolamento Bubblewrap e backup criptografado ainda não estão implementados. Consulte a documentação para distinguir controles ativos de etapas planejadas.
+
+## Arquitetura atual
 
 ```text
-projeto/
-├── data/
-│   └── associados.json
-│
-├── fotos/
-│   ├── 108.jpg
-│   ├── 109.jpg
-│   └── Timbre.png
-│
-├── gerados/
-│   ├── frente_108.tex
-│   ├── pagamento_108.tex
-│   └── main.tex
-│
-├── logs/
-│   └── sistema.log
-│
-├── scripts/
-│   └── gerar.py
-│
-├── templates/
-│   ├── frente.tex
-│   ├── pagamento.tex
-│   └── main.tex
-│
-└── pdf/--
-
+JSON privado + fotos privadas
+          |
+          v
+scripts/gerar.py + templates LaTeX
+          |
+          v
+arquivos .tex privados
+          |
+          v
+pdflatex (manual, sem shell escape)
+          |
+          v
+PDF privado para impressão
 ```
 
-# Como o Sistema Funciona
+## Requisitos
 
-O fluxo é:
-
-```text id="6k1vqa"
-JSON -> Python -> Templates LaTeX -> Arquivos TEX -> PDF
-```
-
-## Funcionamento do Script
-
-O script:
-
-- Lê o JSON
-- Carrega os templates
-- Substitui variáveis
-- Gera arquivos `.tex`
-- Monta o `main.tex`
-- Compila o PDF
-
----
+- Linux
+- Python 3.10+
+- LaTeX com `pdflatex` e pacotes exigidos pelos templates
+- Git
 
 ## Instalação
 
-### Python
+Clone o projeto:
 
-Necessário:
-
-```text id="3a8kqp"
-Python 3.10+
+```bash
+git clone https://github.com/jphs682/Carteira.git
+cd Carteira
 ```
 
-Verificar:
+Crie os diretórios privados:
 
-```bash id="7m2vwe"
-python3 --version
+```bash
+install -d -m 700 "$HOME/.local/share/carteira/fotos"
+install -d -m 700 "$HOME/.local/share/carteira/gerados"
+install -d -m 700 "$HOME/.local/share/carteira/logs"
 ```
 
----
+Coloque o arquivo `associados.json` em `~/.local/share/carteira/associados.json` e as fotos em `~/.local/share/carteira/fotos/`. Não use dados reais dentro do repositório.
 
-## Instalar LaTeX (Omarchy / Arch Linux)
+Execute:
 
-### Instalação recomendada
-
-```bash id="9p1xsa"
-sudo pacman -Sy
-sudo pacman -S texlive-bin texlive-core texlive-latexextra texlive-latexrecommended
+```bash
+python3 scripts/gerar.py
 ```
 
----
+Compile manualmente:
 
-### Verificar instalação
-
-```bash id="5t8cnd"
-pdflatex --version
+```bash
+cd "$HOME/.local/share/carteira/gerados"
+pdflatex -no-shell-escape main.tex
 ```
 
-Se aparecer a versão, está instalado corretamente.
+Consulte [docs/INSTALACAO_LOCAL.md](docs/INSTALACAO_LOCAL.md) para instruções completas.
 
-# Estrutura do JSON
+## Estrutura de dados JSON
 
-Arquivo:
-
-data/associados.json
-
-O sistema lê uma lista de associados em formato JSON.
-
-Exemplo:
+O arquivo deve conter uma lista de objetos:
 
 ```json
 [
   {
     "id": "000",
-    "nome": "Nome do associado",
+    "nome": "Nome de exemplo",
     "nascimento": "00/00/0000",
     "cpf": "000.000.000-00",
-    "rg": "0.00000",
-    "estado_civil": "estado_civil ",
-    "profissao": "profissao",
-    "endereco": "endereco",
+    "rg": "0000000",
+    "estado_civil": "Solteiro",
+    "profissao": "Profissão",
+    "endereco": "Endereço",
     "filiado": "00/00/0000",
     "foto": "000.jpg",
-    "filhos": [
-      "Nome dos Filhos",
-      "Fulano de Tal"
-    ],
-    "conjuge": "Nome da esposa ou marido"
+    "filhos": [],
+    "conjuge": ""
   }
 ]
 ```
 
-Observações:
+Use apenas dados fictícios nos testes. IDs devem ser únicos e compostos por letras, números, hífen ou sublinhado. O nome da foto deve ser apenas o nome do arquivo, sem diretórios.
 
-- O arquivo deve conter uma lista (`[]`) de associados.
-- Cada associado deve estar separado por vírgula.
-- O JSON deve ser válido.
-- O campo `foto` deve corresponder a um arquivo existente na pasta `fotos/`.
-``
+## Dados e privacidade
 
----
+O repositório é público. Nunca envie para o GitHub dados pessoais, fotos de associados, PDFs, arquivos gerados, bancos, backups, senhas ou chaves.
 
-## Fotos
-
-As fotos ficam em:
-
-```text id="2v9rse"
-fotos/
-```
-
-O nome da foto deve bater com o json:
-
-```text id="8c3ypl"
-foto
-108.jpg
-```
-
----
-
-## Templates
-
-Os templates ficam em:
-
-```text id="1n6kqd"
-templates/
-```
-
-### Arquivos
-
-- `frente.tex`
-- `pagamento.tex`
-- `main.tex`
-
----
-
-## Variáveis Disponíveis
-
-## Variáveis dos Templates
-
-### No template
-
-```text id="7z2lcp"
-{{nome}}
-{{cpf}}
-{{rg}}
-{{foto}}
-```
-
-Essas variáveis são substituídas pelo Python.
-
----
-
-## Importante
-
-O sistema NÃO usa mais `Jinja2`.
-
-A substituição é feita usando:
-
-```python id="5h1nrd"
-.replace()
-```
-
-Isso evita problemas de parsing com LaTeX.
-
----
-
-## `main.tex`
-
-O `main.tex` deve conter:
-
-```tex id="1m8vty"
-% CONTEUDO_GERADO
-```
-
-Exemplo:
-
-```tex id="6q4xke"
-\documentclass[a4paper,landscape]{article}
-
-\usepackage[utf8]{inputenc}
-\usepackage{graphicx}
-\usepackage[margin=1cm]{geometry}
-\usepackage{xcolor}
-\usepackage{array}
-
-\pagestyle{empty}
-
-\begin{document}
-
-% CONTEUDO_GERADO
-
-\end{document}
-```
-
-## Como Executar
-
-### Gerar arquivos TEX
-
-Na raiz do projeto:
-
-```bash id="4f7mqa"
-python3 scripts/gerar.py
-```
-
----
-
-## O que será gerado
-
-```text id="1v8cpr"
-gerados/
-├── frente_108.tex
-├── pagamento_108.tex
-└── main.tex
-```
-
----
-
-## Gerar PDF
-
-Entrar na pasta:
-
-```bash id="8j3tne"
-cd gerados
-```
-
-Compilar:
-
-```bash id="2w6kld"
-pdflatex main.tex
-```
-
-## Resultado
-
-Serão criados:
-
-- `main.pdf`
-- Logs do sistema
-
----
-
-## Logs
-
-Os logs ficam em:
-
-```text id="7l2mqp"
-logs/sistema.log
-```
-
-Ver logs em tempo real:
-
-```bash id="9k4sdt"
-tail -f logs/sistema.log
-```
-
----
-
-## Erros Comuns
-
-### `pdflatex` não encontrado
-
-Erro:
-
-```text id="3n7xua"
-command not found: pdflatex
-```
-
-Solução:
-
-```bash id="1c8vwe"
-sudo pacman -S texlive-bin texlive-core
-```
-
----
-
-### Erro de imagem
-
-Erro:
-
-```text id="0f5yrl"
-File not found
-```
-
-## Verificar Imagens
-
-Antes da compilação, verificar:
-
-- Nome da imagem
-- Caminho do arquivo
-- Extensão correta
-
----
-
-## Problemas Comuns
-
-### JSON inválido
-
-Erro comum:
-
-Falta de vírgula entre objetos.
-
-Exemplo incorreto:
-
-```json
-[
-  {
-    "id": "108"
-  }
-  {
-    "id": "109"
-  }
-]
-```
-
-Exemplo correto:
-
-```json
-[
-  {
-    "id": "108"
-  },
-  {
-    "id": "109"
-  }
-]
-```
-
-Validar o arquivo antes de executar:
-
-```bash
-python3 -m json.tool data/associados.json
-```
-
-Se não houver mensagens de erro, o JSON está válido.
- Encoding UTF-8
-
----
-
-## Estrutura Correta dos Inputs
-
-Dentro do `main.tex` gerado:
-
-```tex id="2cx9r7"
-\input{frente_108}
-\input{pagamento_108}
-```
-
-NÃO usar:
-
-```tex id="3l0p8w"
-\input{gerados/frente_108}
-```
-
-pois o `main.tex` já está dentro da pasta `gerados/`.
-
----
-
-## Melhorias Futuras
-
-### Gerar PDF automaticamente
-
-Adicionar no Python:
-
-```python id="8f1dka"
-import subprocess
-
-subprocess.run(
-    ["pdflatex", "main.tex"],
-    cwd="gerados"
-)
-```
-
-## Limpeza Automática
-
-Arquivos auxiliares:
-
-- `.aux`
-- `.log`
-- `.out`
-
-Podem ser removidos após a compilação.
-
----
-
-## Pipeline Completa
-
-Fluxo final:
+O local padrão de armazenamento é:
 
 ```text
-JSON
- ↓
-Python
- ↓
-Templates TEX
- ↓
-Arquivos TEX
- ↓
-main.tex
- ↓
-pdflatex
- ↓
-PDF final
+~/.local/share/carteira/
+├── associados.json
+├── fotos/
+├── gerados/
+└── logs/
 ```
 
----
+O diretório pode ser alterado com a variável `CARTEIRA_DATA_DIR`, que deve conter um caminho absoluto fora do clone do repositório.
 
-## Autor
+A proteção implementada nesta etapa usa permissões POSIX (diretórios 0700 e arquivos gerados/log 0600). **Isso não é criptografia.** Para o estado das proteções e riscos conhecidos, leia [SECURITY.md](SECURITY.md) e [docs/MODELO_DE_AMEACAS.md](docs/MODELO_DE_AMEACAS.md).
 
-Projeto interno de geração automática de carteirinhas.
+## Documentação
+
+- [Arquitetura e decisões](docs/ARQUITETURA.md)
+- [Instalação local](docs/INSTALACAO_LOCAL.md)
+- [Modelo de ameaças](docs/MODELO_DE_AMEACAS.md)
+- [Checklist de testes de segurança](docs/TESTES_SEGURANCA.md)
+- [Política de segurança](SECURITY.md)
+
+## Limitações conhecidas
+
+- O gerador ainda é um script Python, não uma aplicação web.
+- A compilação PDF ainda é manual.
+- Os dados JSON, fotos, TEX e PDFs ainda não são criptografados pela aplicação.
+- O template de pagamentos contém anos fixos; a parametrização será tratada em uma etapa posterior.
+- O exemplo legado `data/associados.old.json` não é uma base de produção.
+
+## Licença
+
+MIT.
