@@ -39,3 +39,6 @@ Execute em ambiente de teste, com dados fictícios. Não use os dados reais dos 
 - [ ] Worker LaTeX isolado sem rede e sem acesso a dados não necessários.
 - [ ] Backup criptografado com chave de recuperação independente.
 - [ ] Restauração integral do backup validada.
+
+
+A automação em `.github/workflows/tests.yml` executa os testes unitários em pushes para `main` e `security/**`, em pull requests e por acionamento manual.
