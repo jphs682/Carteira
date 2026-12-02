@@ -183,6 +183,7 @@ def validar_foto(nome_foto: str) -> bool:
         logging.warning("Foto ausente ou inválida.")
         return False
 
+    os.chmod(caminho, 0o600)
     return True
 
 
@@ -262,7 +263,7 @@ def carregar_template(nome_arquivo: str) -> str:
     """
     caminho = os.path.join(BASE_DIR, "templates", nome_arquivo)
 
-    logging.debug(f"[TEMPLATE] Carregando: {caminho}")
+    logging.debug("[TEMPLATE] Carregando modelo LaTeX.")
 
     with open(caminho, "r", encoding="utf-8") as f:
         conteudo = f.read()
@@ -533,7 +534,7 @@ def gerar_frente(associado: dict, template_texto: str) -> str | None:
         return nome_arquivo
 
     except Exception as e:
-        logging.exception(f"[FRENTE] erro: {e}")
+        logging.error("[FRENTE] Falha ao gerar arquivo.")
         return None
 
 
@@ -580,7 +581,7 @@ def gerar_pagamento(associado: dict, template_texto: str) -> str | None:
         return nome_arquivo
 
     except Exception as e:
-        logging.exception(f"[PAGAMENTO] erro: {e}")
+        logging.error("[PAGAMENTO] Falha ao gerar arquivo.")
         return None
 
 
@@ -784,7 +785,7 @@ if __name__ == "__main__":
         ESTATISTICAS.setdefault("erros", 0)
         ESTATISTICAS["erros"] += 1
 
-        logging.exception(f"Erro durante execução do sistema: {e}")
+        logging.exception("Erro inesperado durante a execução.")
 
     finally:
         try:
