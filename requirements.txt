@@ -1,0 +1,2 @@
+# O gerador atual utiliza apenas a biblioteca padrão do Python.
+# Dependências de Flask/SQLCipher serão declaradas quando esses componentes forem implementados.
