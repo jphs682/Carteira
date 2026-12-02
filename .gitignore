@@ -8,9 +8,7 @@ gerados/
 pdf/
 logs/
 *.pdf
-*.tex
 *.aux
-*.log
 *.out
 *.toc
 
