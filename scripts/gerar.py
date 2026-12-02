@@ -40,15 +40,25 @@ from logging.handlers import RotatingFileHandler
 # Código e templates permanecem no repositório; dados pessoais nunca.
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 XDG_DATA_HOME = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share"))
-DATA_DIR = Path(os.environ.get("CARTEIRA_DATA_DIR", XDG_DATA_HOME / "carteira")).expanduser()
+DATA_DIR_CONFIGURADA = Path(
+    os.environ.get("CARTEIRA_DATA_DIR", XDG_DATA_HOME / "carteira")
+).expanduser()
 
-if not DATA_DIR.is_absolute():
+if not DATA_DIR_CONFIGURADA.is_absolute():
     raise ValueError("CARTEIRA_DATA_DIR deve ser um caminho absoluto.")
+if DATA_DIR_CONFIGURADA.is_symlink():
+    raise ValueError("O diretório de dados não pode ser um link simbólico.")
 
-DATA_DIR = DATA_DIR.resolve()
+DATA_DIR = DATA_DIR_CONFIGURADA.resolve()
 REPO_DIR = Path(BASE_DIR).resolve()
-if DATA_DIR == REPO_DIR or REPO_DIR in DATA_DIR.parents:
-    raise ValueError("Os dados da Carteira não podem ficar dentro do repositório.")
+if (
+    DATA_DIR == REPO_DIR
+    or REPO_DIR in DATA_DIR.parents
+    or DATA_DIR in REPO_DIR.parents
+):
+    raise ValueError(
+        "O diretório de dados não pode ser o repositório nem conter/estar dentro dele."
+    )
 
 FOTOS_DIR = str(DATA_DIR / "fotos")
 LOG_DIR = str(DATA_DIR / "logs")
@@ -162,15 +172,15 @@ def validar_foto(nome_foto: str) -> bool:
 
     # Impede caminhos absolutos e tentativas de sair da pasta fotos.
     if caminho.parent != pasta_fotos:
-        logging.warning("Caminho de foto inválido (fora da pasta fotos).")
+        logging.warning("Caminho de foto inválido.")
         return False
 
     if caminho.suffix.lower() not in extensoes_permitidas:
-        logging.warning("Extensão de foto não permitida: %s", caminho.suffix)
+        logging.warning("Extensão de foto não permitida.")
         return False
 
     if not caminho.is_file():
-        logging.warning("Foto ausente ou não é arquivo: %s", caminho.name)
+        logging.warning("Foto ausente ou inválida.")
         return False
 
     return True
@@ -518,7 +528,7 @@ def gerar_frente(associado: dict, template_texto: str) -> str | None:
 
         salvar_arquivo(caminho, conteudo)
 
-        logging.info(f"[FRENTE {id_}] gerado com sucesso")
+        logging.info("[FRENTE] arquivo gerado com sucesso")
 
         return nome_arquivo
 
@@ -566,7 +576,7 @@ def gerar_pagamento(associado: dict, template_texto: str) -> str | None:
         caminho = os.path.join(GERADOS_DIR, nome_arquivo)
         salvar_arquivo(caminho, conteudo)
 
-        logging.info(f"[PAGAMENTO {id_}] gerado com sucesso")
+        logging.info("[PAGAMENTO] arquivo gerado com sucesso")
         return nome_arquivo
 
     except Exception as e:
@@ -676,7 +686,7 @@ def processar_associados() -> None:
         if id_texto in ids_encontrados:
             ESTATISTICAS["ids_invalidos"] += 1
             ESTATISTICAS["erros"] += 1
-            logging.error("[VALIDAÇÃO] ID duplicado %s; registro ignorado.", id_texto)
+            logging.error("[VALIDAÇÃO] ID duplicado; registro ignorado.")
             continue
 
         ids_encontrados.add(id_texto)
@@ -684,7 +694,7 @@ def processar_associados() -> None:
         if not validar_foto(associado.get("foto", "")):
             ESTATISTICAS["fotos_invalidas"] += 1
             ESTATISTICAS["erros"] += 1
-            logging.error("[VALIDAÇÃO %s] Foto inválida; registro ignorado.", id_texto)
+            logging.error("[VALIDAÇÃO] Foto inválida; registro ignorado.")
             continue
 
         associados_validos.append(associado)
@@ -701,7 +711,7 @@ def processar_associados() -> None:
 
         for associado in par:
             id_ = associado.get("id", "SEM_ID")
-            logging.info(f"[ASSOCIADO {id_}] Processando frente e verso")
+            logging.info("[ASSOCIADO] Processando frente e verso")
 
             try:
                 arquivo_frente = gerar_frente(associado, template_frente)
@@ -710,8 +720,7 @@ def processar_associados() -> None:
                 if not arquivo_frente or not arquivo_pagamento:
                     ESTATISTICAS["erros"] += 1
                     logging.error(
-                        "[ASSOCIADO %s] Geração incompleta; não será incluído no PDF.",
-                        id_,
+                        "[ASSOCIADO] Geração incompleta; registro não incluído no PDF."
                     )
                     continue
 
@@ -730,7 +739,7 @@ def processar_associados() -> None:
 
             except Exception as e:
                 ESTATISTICAS["erros"] += 1
-                logging.exception("[ASSOCIADO %s] ERRO durante geração: %s", id_, e)
+                logging.exception("[ASSOCIADO] Erro durante geração.")
 
         bloco_pagina += "\n\\newpage\n"
         conteudo_main += bloco_pagina
