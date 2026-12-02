@@ -31,31 +31,47 @@ import logging
 import json
 import os
 import re
+import shutil
 import time
 from pathlib import Path
 
 from logging.handlers import RotatingFileHandler
 
-# Diretório raiz do projeto.
-# Utilizado como base para localizar templates, fotos,
-# arquivos JSON, logs e arquivos gerados.
+# Código e templates permanecem no repositório; dados pessoais nunca.
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+XDG_DATA_HOME = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share"))
+DATA_DIR = Path(os.environ.get("CARTEIRA_DATA_DIR", XDG_DATA_HOME / "carteira")).expanduser()
+
+if not DATA_DIR.is_absolute():
+    raise ValueError("CARTEIRA_DATA_DIR deve ser um caminho absoluto.")
+
+DATA_DIR = DATA_DIR.resolve()
+REPO_DIR = Path(BASE_DIR).resolve()
+if DATA_DIR == REPO_DIR or REPO_DIR in DATA_DIR.parents:
+    raise ValueError("Os dados da Carteira não podem ficar dentro do repositório.")
+
+FOTOS_DIR = str(DATA_DIR / "fotos")
+LOG_DIR = str(DATA_DIR / "logs")
+GERADOS_DIR = str(DATA_DIR / "gerados")
+JSON_PATH = str(DATA_DIR / "associados.json")
+LOG_PATH = os.path.join(LOG_DIR, "sistema.log")
+
+# Diretórios privados: somente o usuário local deve ter acesso.
+for diretorio in (DATA_DIR, Path(FOTOS_DIR), Path(LOG_DIR), Path(GERADOS_DIR)):
+    diretorio.mkdir(parents=True, exist_ok=True, mode=0o700)
+    os.chmod(diretorio, 0o700)
+
+# O timbre institucional é um recurso de modelo, não dado de associado.
+# Copiamos uma versão para a área privada porque os templates usam ../fotos.
+logo_origem = Path(BASE_DIR) / "fotos" / "Timbre.png"
+logo_destino = Path(FOTOS_DIR) / "Timbre.png"
+if logo_origem.is_file() and not logo_destino.exists():
+    shutil.copy2(logo_origem, logo_destino)
+    os.chmod(logo_destino, 0o600)
 
 # =========================================================
 # CONFIGURAÇÃO DE LOGGING
 # =========================================================
-
-# Diretórios utilizados pela aplicação.
-FOTOS_DIR = os.path.join(BASE_DIR, "fotos")
-LOG_DIR = os.path.join(BASE_DIR, "logs")
-GERADOS_DIR = os.path.join(BASE_DIR, "gerados")
-
-# Garante que as pastas existam antes do processamento.
-os.makedirs(LOG_DIR, exist_ok=True)
-os.makedirs(GERADOS_DIR, exist_ok=True)
-
-# Arquivo principal de log da aplicação.
-LOG_PATH = os.path.join(LOG_DIR, "sistema.log")
 
 # Formato padrão das mensagens de log.
 formatter = logging.Formatter("%(asctime)s [%(levelname)s] [%(module)s] %(message)s")
@@ -71,6 +87,7 @@ file_handler = RotatingFileHandler(
 )
 
 file_handler.setFormatter(formatter)
+os.chmod(LOG_PATH, 0o600)
 
 # Handler responsável pela exibição dos logs no terminal.
 console_handler = logging.StreamHandler()
@@ -95,8 +112,6 @@ inicio = time.time()
 # =========================================================
 
 # Caminho do arquivo JSON contendo os dados dos associados.
-JSON_PATH = os.path.join(BASE_DIR, "data", "associados.json")
-
 # Nome do presidente exibido nos documentos gerados.
 PRESIDENTE = "Alex Temoteo da Silva"
 
@@ -135,7 +150,15 @@ def validar_foto(nome_foto: str) -> bool:
 
     extensoes_permitidas = {".jpg", ".jpeg", ".png"}
     pasta_fotos = Path(FOTOS_DIR).resolve()
-    caminho = (pasta_fotos / nome_foto).resolve()
+    nome = Path(nome_foto)
+    if nome.is_absolute() or nome.name != nome_foto or nome_foto in {".", ".."}:
+        logging.warning("Nome de foto inválido.")
+        return False
+    caminho_original = pasta_fotos / nome_foto
+    if caminho_original.is_symlink():
+        logging.warning("Foto por link simbólico não é permitida.")
+        return False
+    caminho = caminho_original.resolve()
 
     # Impede caminhos absolutos e tentativas de sair da pasta fotos.
     if caminho.parent != pasta_fotos:
@@ -168,10 +191,15 @@ def salvar_arquivo(caminho: str, conteudo: str) -> None:
         caminho: Caminho completo do arquivo.
         conteudo: Conteúdo a ser gravado.
     """
-    with open(caminho, "w", encoding="utf-8") as f:
+    caminho = Path(caminho)
+    caminho.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    # Cria arquivos privados mesmo quando o umask do usuário é permissivo.
+    descritor = os.open(caminho, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(descritor, "w", encoding="utf-8") as f:
         f.write(conteudo)
+    os.chmod(caminho, 0o600)
 
-    logging.debug(f"Arquivo salvo: {caminho}")
+    logging.debug("Arquivo salvo em área privada.")
 
 
 def carregar_associados_json() -> list:
@@ -190,10 +218,16 @@ def carregar_associados_json() -> list:
     """
     logging.info("Lendo arquivo JSON...")
 
-    if not os.path.exists(JSON_PATH):
-        raise FileNotFoundError(f"JSON não encontrado: {JSON_PATH}")
+    arquivo_dados = Path(JSON_PATH)
+    if arquivo_dados.is_symlink():
+        raise ValueError("O arquivo de dados não pode ser um link simbólico.")
+    if not arquivo_dados.is_file():
+        raise FileNotFoundError(
+            f"Arquivo de dados não encontrado em {JSON_PATH}. Consulte docs/INSTALACAO_LOCAL.md."
+        )
+    os.chmod(arquivo_dados, 0o600)
 
-    with open(JSON_PATH, "r", encoding="utf-8") as f:
+    with open(arquivo_dados, "r", encoding="utf-8") as f:
         dados = json.load(f)
 
     if not isinstance(dados, list):
