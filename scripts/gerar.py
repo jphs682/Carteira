@@ -68,7 +68,11 @@ LOG_PATH = os.path.join(LOG_DIR, "sistema.log")
 
 # Diretórios privados: somente o usuário local deve ter acesso.
 for diretorio in (DATA_DIR, Path(FOTOS_DIR), Path(LOG_DIR), Path(GERADOS_DIR)):
+    if diretorio.is_symlink():
+        raise ValueError("Diretórios de dados não podem ser links simbólicos.")
     diretorio.mkdir(parents=True, exist_ok=True, mode=0o700)
+    if diretorio.resolve() != diretorio.absolute():
+        raise ValueError("Diretório de dados resolveu para um caminho inesperado.")
     os.chmod(diretorio, 0o700)
 
 # O timbre institucional é um recurso de modelo, não dado de associado.
@@ -204,8 +208,13 @@ def salvar_arquivo(caminho: str, conteudo: str) -> None:
     """
     caminho = Path(caminho)
     caminho.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    # Cria arquivos privados mesmo quando o umask do usuário é permissivo.
-    descritor = os.open(caminho, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    if caminho.parent.is_symlink() or caminho.parent.resolve() != caminho.parent.absolute():
+        raise ValueError("Diretório de saída inválido.")
+    if caminho.is_symlink():
+        raise ValueError("Não é permitido sobrescrever um link simbólico.")
+    # O_NOFOLLOW protege contra troca do arquivo por symlink entre a checagem e a abertura.
+    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0)
+    descritor = os.open(caminho, flags, 0o600)
     with os.fdopen(descritor, "w", encoding="utf-8") as f:
         f.write(conteudo)
     os.chmod(caminho, 0o600)
