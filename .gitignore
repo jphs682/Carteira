@@ -1,0 +1,43 @@
+# Dados pessoais e arquivos produzidos localmente
+data/associados.json
+data/*.json
+fotos/*
+!fotos/Timbre.png
+!fotos/.gitkeep
+gerados/
+pdf/
+logs/
+*.pdf
+*.aux
+*.out
+*.toc
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Segredos e configurações locais
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.p12
+*.pfx
+*.sqlite
+*.sqlite3
+*.db
+*.db-*
+*.bak
+*.backup
+
+# Editor e sistema operacional
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

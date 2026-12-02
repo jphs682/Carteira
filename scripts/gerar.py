@@ -31,31 +31,61 @@ import logging
 import json
 import os
 import re
+import shutil
 import time
 from pathlib import Path
 
 from logging.handlers import RotatingFileHandler
 
-# Diretório raiz do projeto.
-# Utilizado como base para localizar templates, fotos,
-# arquivos JSON, logs e arquivos gerados.
+# Código e templates permanecem no repositório; dados pessoais nunca.
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+XDG_DATA_HOME = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share"))
+DATA_DIR_CONFIGURADA = Path(
+    os.environ.get("CARTEIRA_DATA_DIR", XDG_DATA_HOME / "carteira")
+).expanduser()
+
+if not DATA_DIR_CONFIGURADA.is_absolute():
+    raise ValueError("CARTEIRA_DATA_DIR deve ser um caminho absoluto.")
+if DATA_DIR_CONFIGURADA.is_symlink():
+    raise ValueError("O diretório de dados não pode ser um link simbólico.")
+
+DATA_DIR = DATA_DIR_CONFIGURADA.resolve()
+REPO_DIR = Path(BASE_DIR).resolve()
+if (
+    DATA_DIR == REPO_DIR
+    or REPO_DIR in DATA_DIR.parents
+    or DATA_DIR in REPO_DIR.parents
+):
+    raise ValueError(
+        "O diretório de dados não pode ser o repositório nem conter/estar dentro dele."
+    )
+
+FOTOS_DIR = str(DATA_DIR / "fotos")
+LOG_DIR = str(DATA_DIR / "logs")
+GERADOS_DIR = str(DATA_DIR / "gerados")
+JSON_PATH = str(DATA_DIR / "associados.json")
+LOG_PATH = os.path.join(LOG_DIR, "sistema.log")
+
+# Diretórios privados: somente o usuário local deve ter acesso.
+for diretorio in (DATA_DIR, Path(FOTOS_DIR), Path(LOG_DIR), Path(GERADOS_DIR)):
+    if diretorio.is_symlink():
+        raise ValueError("Diretórios de dados não podem ser links simbólicos.")
+    diretorio.mkdir(parents=True, exist_ok=True, mode=0o700)
+    if diretorio.resolve() != diretorio.absolute():
+        raise ValueError("Diretório de dados resolveu para um caminho inesperado.")
+    os.chmod(diretorio, 0o700)
+
+# O timbre institucional é um recurso de modelo, não dado de associado.
+# Copiamos uma versão para a área privada porque os templates usam ../fotos.
+logo_origem = Path(BASE_DIR) / "fotos" / "Timbre.png"
+logo_destino = Path(FOTOS_DIR) / "Timbre.png"
+if logo_origem.is_file() and not logo_destino.exists():
+    shutil.copy2(logo_origem, logo_destino)
+    os.chmod(logo_destino, 0o600)
 
 # =========================================================
 # CONFIGURAÇÃO DE LOGGING
 # =========================================================
-
-# Diretórios utilizados pela aplicação.
-FOTOS_DIR = os.path.join(BASE_DIR, "fotos")
-LOG_DIR = os.path.join(BASE_DIR, "logs")
-GERADOS_DIR = os.path.join(BASE_DIR, "gerados")
-
-# Garante que as pastas existam antes do processamento.
-os.makedirs(LOG_DIR, exist_ok=True)
-os.makedirs(GERADOS_DIR, exist_ok=True)
-
-# Arquivo principal de log da aplicação.
-LOG_PATH = os.path.join(LOG_DIR, "sistema.log")
 
 # Formato padrão das mensagens de log.
 formatter = logging.Formatter("%(asctime)s [%(levelname)s] [%(module)s] %(message)s")
@@ -71,6 +101,7 @@ file_handler = RotatingFileHandler(
 )
 
 file_handler.setFormatter(formatter)
+os.chmod(LOG_PATH, 0o600)
 
 # Handler responsável pela exibição dos logs no terminal.
 console_handler = logging.StreamHandler()
@@ -95,8 +126,6 @@ inicio = time.time()
 # =========================================================
 
 # Caminho do arquivo JSON contendo os dados dos associados.
-JSON_PATH = os.path.join(BASE_DIR, "data", "associados.json")
-
 # Nome do presidente exibido nos documentos gerados.
 PRESIDENTE = "Alex Temoteo da Silva"
 
@@ -135,21 +164,30 @@ def validar_foto(nome_foto: str) -> bool:
 
     extensoes_permitidas = {".jpg", ".jpeg", ".png"}
     pasta_fotos = Path(FOTOS_DIR).resolve()
-    caminho = (pasta_fotos / nome_foto).resolve()
+    nome = Path(nome_foto)
+    if nome.is_absolute() or nome.name != nome_foto or nome_foto in {".", ".."}:
+        logging.warning("Nome de foto inválido.")
+        return False
+    caminho_original = pasta_fotos / nome_foto
+    if caminho_original.is_symlink():
+        logging.warning("Foto por link simbólico não é permitida.")
+        return False
+    caminho = caminho_original.resolve()
 
     # Impede caminhos absolutos e tentativas de sair da pasta fotos.
     if caminho.parent != pasta_fotos:
-        logging.warning("Caminho de foto inválido (fora da pasta fotos).")
+        logging.warning("Caminho de foto inválido.")
         return False
 
     if caminho.suffix.lower() not in extensoes_permitidas:
-        logging.warning("Extensão de foto não permitida: %s", caminho.suffix)
+        logging.warning("Extensão de foto não permitida.")
         return False
 
     if not caminho.is_file():
-        logging.warning("Foto ausente ou não é arquivo: %s", caminho.name)
+        logging.warning("Foto ausente ou inválida.")
         return False
 
+    os.chmod(caminho, 0o600)
     return True
 
 
@@ -168,10 +206,20 @@ def salvar_arquivo(caminho: str, conteudo: str) -> None:
         caminho: Caminho completo do arquivo.
         conteudo: Conteúdo a ser gravado.
     """
-    with open(caminho, "w", encoding="utf-8") as f:
+    caminho = Path(caminho)
+    caminho.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    if caminho.parent.is_symlink() or caminho.parent.resolve() != caminho.parent.absolute():
+        raise ValueError("Diretório de saída inválido.")
+    if caminho.is_symlink():
+        raise ValueError("Não é permitido sobrescrever um link simbólico.")
+    # O_NOFOLLOW protege contra troca do arquivo por symlink entre a checagem e a abertura.
+    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0)
+    descritor = os.open(caminho, flags, 0o600)
+    with os.fdopen(descritor, "w", encoding="utf-8") as f:
         f.write(conteudo)
+    os.chmod(caminho, 0o600)
 
-    logging.debug(f"Arquivo salvo: {caminho}")
+    logging.debug("Arquivo salvo em área privada.")
 
 
 def carregar_associados_json() -> list:
@@ -190,10 +238,16 @@ def carregar_associados_json() -> list:
     """
     logging.info("Lendo arquivo JSON...")
 
-    if not os.path.exists(JSON_PATH):
-        raise FileNotFoundError(f"JSON não encontrado: {JSON_PATH}")
+    arquivo_dados = Path(JSON_PATH)
+    if arquivo_dados.is_symlink():
+        raise ValueError("O arquivo de dados não pode ser um link simbólico.")
+    if not arquivo_dados.is_file():
+        raise FileNotFoundError(
+            f"Arquivo de dados não encontrado em {JSON_PATH}. Consulte docs/INSTALACAO_LOCAL.md."
+        )
+    os.chmod(arquivo_dados, 0o600)
 
-    with open(JSON_PATH, "r", encoding="utf-8") as f:
+    with open(arquivo_dados, "r", encoding="utf-8") as f:
         dados = json.load(f)
 
     if not isinstance(dados, list):
@@ -218,7 +272,7 @@ def carregar_template(nome_arquivo: str) -> str:
     """
     caminho = os.path.join(BASE_DIR, "templates", nome_arquivo)
 
-    logging.debug(f"[TEMPLATE] Carregando: {caminho}")
+    logging.debug("[TEMPLATE] Carregando modelo LaTeX.")
 
     with open(caminho, "r", encoding="utf-8") as f:
         conteudo = f.read()
@@ -484,12 +538,12 @@ def gerar_frente(associado: dict, template_texto: str) -> str | None:
 
         salvar_arquivo(caminho, conteudo)
 
-        logging.info(f"[FRENTE {id_}] gerado com sucesso")
+        logging.info("[FRENTE] arquivo gerado com sucesso")
 
         return nome_arquivo
 
     except Exception as e:
-        logging.exception(f"[FRENTE] erro: {e}")
+        logging.error("[FRENTE] Falha ao gerar arquivo.")
         return None
 
 
@@ -532,11 +586,11 @@ def gerar_pagamento(associado: dict, template_texto: str) -> str | None:
         caminho = os.path.join(GERADOS_DIR, nome_arquivo)
         salvar_arquivo(caminho, conteudo)
 
-        logging.info(f"[PAGAMENTO {id_}] gerado com sucesso")
+        logging.info("[PAGAMENTO] arquivo gerado com sucesso")
         return nome_arquivo
 
     except Exception as e:
-        logging.exception(f"[PAGAMENTO] erro: {e}")
+        logging.error("[PAGAMENTO] Falha ao gerar arquivo.")
         return None
 
 
@@ -642,7 +696,7 @@ def processar_associados() -> None:
         if id_texto in ids_encontrados:
             ESTATISTICAS["ids_invalidos"] += 1
             ESTATISTICAS["erros"] += 1
-            logging.error("[VALIDAÇÃO] ID duplicado %s; registro ignorado.", id_texto)
+            logging.error("[VALIDAÇÃO] ID duplicado; registro ignorado.")
             continue
 
         ids_encontrados.add(id_texto)
@@ -650,7 +704,7 @@ def processar_associados() -> None:
         if not validar_foto(associado.get("foto", "")):
             ESTATISTICAS["fotos_invalidas"] += 1
             ESTATISTICAS["erros"] += 1
-            logging.error("[VALIDAÇÃO %s] Foto inválida; registro ignorado.", id_texto)
+            logging.error("[VALIDAÇÃO] Foto inválida; registro ignorado.")
             continue
 
         associados_validos.append(associado)
@@ -667,7 +721,7 @@ def processar_associados() -> None:
 
         for associado in par:
             id_ = associado.get("id", "SEM_ID")
-            logging.info(f"[ASSOCIADO {id_}] Processando frente e verso")
+            logging.info("[ASSOCIADO] Processando frente e verso")
 
             try:
                 arquivo_frente = gerar_frente(associado, template_frente)
@@ -676,8 +730,7 @@ def processar_associados() -> None:
                 if not arquivo_frente or not arquivo_pagamento:
                     ESTATISTICAS["erros"] += 1
                     logging.error(
-                        "[ASSOCIADO %s] Geração incompleta; não será incluído no PDF.",
-                        id_,
+                        "[ASSOCIADO] Geração incompleta; registro não incluído no PDF."
                     )
                     continue
 
@@ -696,7 +749,7 @@ def processar_associados() -> None:
 
             except Exception as e:
                 ESTATISTICAS["erros"] += 1
-                logging.exception("[ASSOCIADO %s] ERRO durante geração: %s", id_, e)
+                logging.exception("[ASSOCIADO] Erro durante geração.")
 
         bloco_pagina += "\n\\newpage\n"
         conteudo_main += bloco_pagina
@@ -741,7 +794,7 @@ if __name__ == "__main__":
         ESTATISTICAS.setdefault("erros", 0)
         ESTATISTICAS["erros"] += 1
 
-        logging.exception(f"Erro durante execução do sistema: {e}")
+        logging.exception("Erro inesperado durante a execução.")
 
     finally:
         try:
