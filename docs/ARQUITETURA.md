@@ -1,72 +1,97 @@
-# Arquitetura e decisões técnicas
+# Arquitetura do Carteira
 
-**Estado:** fundação local em implementação. Este documento separa o que já existe do que ainda é plano.
+**Estado:** arquitetura-alvo planejada para a migração. Não representa funcionalidades já implementadas.
 
-## Objetivo e escopo
+## 1. Contexto
 
-O Carteira é uma ferramenta local para preparar e gerar carteirinhas de associados a partir de dados e fotos, usando modelos LaTeX. Não administra associados, finanças, assembleias, pagamentos ou outras rotinas da associação.
+Carteira é uma aplicação desktop local para cadastro mínimo de associados e geração de carteirinhas. O projeto atual utiliza Python, JSON e templates LaTeX. A evolução definida é Java + JavaFX, mantendo o escopo exclusivo de emissão.
 
-## Componentes atuais
+## 2. Decisões
 
-- Python: leitura e validação do arquivo de dados e renderização dos modelos.
-- JSON: formato de entrada legado para os registros.
-- Templates LaTeX: frente, verso/pagamento e documento principal.
-- pdflatex: compilação manual do arquivo principal.
-- Diretório privado local: fotos, JSON, logs e arquivos gerados.
+| Tema | Decisão | Estado |
+|---|---|---|
+| Aplicação | Desktop local | Definido |
+| Interface | JavaFX | Definido |
+| Linguagem | Java 25 LTS | Linha-base proposta |
+| JavaFX | JavaFX 25 LTS | Linha-base proposta |
+| Build | Maven | Definido |
+| Persistência | Banco local criptografado | Driver pendente de prova de conceito |
+| Documentos | Preservar LaTeX inicialmente | Definido |
+| Plataforma inicial | Linux | Definido |
+| Escopo | Gerador de carteirinhas | Definido |
+| Segurança | Forte, com criptografia e gestão de chaves | Requisito |
 
-## Fluxo atual
+As versões e compatibilidade deverão ser confirmadas na configuração real do Maven. A escolha do driver JDBC depende de compatibilidade, licenciamento, distribuição e recuperação.
 
-    JSON local + fotos
-            |
-            v
-    scripts/gerar.py ---- templates/*.tex
-            |
-            v
-    arquivos .tex privados
-            |
-            v
-    pdflatex (execução manual)
-            |
-            v
-    PDF privado para impressão
+## 3. Arquitetura lógica
 
-## Separação entre código e dados
+```text
+Interface JavaFX
+      |
+      v
+Serviços / casos de uso / validação
+      |                         |
+      v                         v
+Repositórios + banco       LaTeX + PDF
+      |                         |
+      +------------+------------+
+                   v
+       Segurança e infraestrutura
+       Chaves | Fotos | Logs | Backup
+```
 
-O clone do Git deve conter código, templates e documentação. Dados de associados e artefatos de geração ficam fora do repositório, por padrão em:
+## 4. Organização proposta
 
-    ~/.local/share/carteira/
-    ├── associados.json
-    ├── fotos/
-    ├── gerados/
-    └── logs/
-        └── sistema.log
+```text
+src/main/java/br/com/carteira/
+├── app/
+├── controller/
+├── model/
+├── service/
+├── repository/
+├── security/
+├── document/
+└── infrastructure/
+src/main/resources/
+├── views/
+├── css/
+├── images/
+└── templates/
+src/test/java/
+docs/
+legacy/
+```
 
-É possível definir outro caminho absoluto por CARTEIRA_DATA_DIR. Não use uma pasta sincronizada/publicada nem uma pasta dentro do clone do repositório.
+## 5. Responsabilidades
 
-Permissões padrão pretendidas: diretórios 0700, arquivos gerados e log 0600. Isso é controle de acesso local, não criptografia.
+- **Interface JavaFX:** exibir dados e encaminhar ações; sem SQL ou regras complexas.
+- **Serviços:** coordenar cadastro, validação, importação, emissão e backup.
+- **Domínio:** representar associado, dependente, endereço e emissão, protegendo invariantes.
+- **Repositórios:** abstrair leitura e gravação.
+- **Documentos:** preparar arquivos temporários, invocar LaTeX e validar PDFs.
+- **Segurança/infraestrutura:** gerenciar caminhos, chaves, autenticação, permissões, logs e backups.
 
-## Decisões e estado
+## 6. Geração de documentos
 
-| Decisão | Estado |
-|---|---|
-| Aplicação executada localmente | Decidido |
-| Não publicar dados e artefatos | Implementado em .gitignore e script |
-| Dados fora do repositório | Implementado como padrão no script |
-| Permissões privadas POSIX | Implementado no armazenamento atual |
-| Interface web Flask | Planejada, não implementada |
-| Banco SQLCipher | Planejado, não implementado |
-| Desbloqueio por TPM/systemd-creds | Pendente de inventário do computador |
-| Senha + Argon2id | Alternativa a projetar e testar |
-| Worker LaTeX isolado por Bubblewrap | Planejado |
-| Backup criptografado e restauração testada | Planejado |
+Os templates `frente.tex`, `pagamento.tex` e `main.tex` serão mantidos inicialmente. Os dados serão fornecidos por arquivos temporários em diretório privado.
 
-## Evolução proposta
+O processo LaTeX deverá executar sem shell escape, em diretório temporário exclusivo, sem acesso ao banco, às chaves ou à rede, com limites de tempo/recursos e limpeza mesmo em caso de falha. A ferramenta de compilação será confirmada em teste de reprodução dos modelos.
 
-1. Confirmar distribuição Linux, systemd e disponibilidade de TPM.
-2. Formalizar o modelo de dados e migrar JSON para banco criptografado com procedimento de backup e verificação.
-3. Implementar interface local com autenticação, proteção CSRF, sessões curtas e bind em loopback.
-4. Isolar a compilação LaTeX sem rede, sem acesso ao banco e com limites de recursos.
-5. Implantar backup criptografado, chave de recuperação independente e teste de restauração.
-6. Criar testes automatizados para validação, geração, permissões e caminhos.
+## 7. Persistência e criptografia
 
-Não anunciar qualquer camada planejada como proteção já ativa.
+A aplicação exige criptografia real do banco em repouso. Senha de login e permissões de arquivo, isoladamente, não satisfazem o requisito.
+
+A solução JDBC será escolhida após prova de conceito que valide criptografia integral, compatibilidade Java/Linux, licença, manutenção, empacotamento, backup e recuperação. Não assumir que o driver SQLite JDBC comum criptografa o banco automaticamente.
+
+## 8. Migração do legado
+
+- `scripts/gerar.py`: substituir gradualmente por serviços Java.
+- `associados.json`: importar por fluxo assistido, preservando o original.
+- `fotos/`: migrar para armazenamento privado protegido.
+- `templates/*.tex`: preservar e parametrizar.
+- Logs e arquivos gerados: manter fora do Git.
+- `legacy/`: referência histórica sem dados pessoais, se necessário.
+
+## 9. Princípios
+
+Separação de responsabilidades; encapsulamento e composição antes de herança artificial; menor privilégio; segurança por padrão; falha segura; logs sem dados pessoais; importação não destrutiva; testes automatizados.
