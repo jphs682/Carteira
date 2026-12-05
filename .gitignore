@@ -12,7 +12,15 @@ logs/
 *.out
 *.toc
 
-# Python
+# Java / Maven
+target/
+*.class
+*.jar
+*.war
+hs_err_pid*
+replay_pid*
+
+# Python legado
 .venv/
 venv/
 __pycache__/
