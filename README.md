@@ -10,6 +10,7 @@ Aplicação local para preparar e gerar carteirinhas de associados. O projeto es
 - **Nova aplicação:** fundação JavaFX inicial criada; ainda não realiza cadastro, persistência ou geração de PDF.
 - **Interface:** desktop JavaFX.
 - **Linguagem/build:** Java 25 e Maven.
+- **Domínio:** modelos iniciais de associado, dependente, endereço e emissão. Contrato de repositório e serviço inicial de associados.
 - **Testes:** JUnit 5, com testes iniciais do domínio.
 - **Persistência:** ainda não implementada. Banco local criptografado depende de prova de conceito de driver/licença.
 - **Segurança:** requisitos documentados; autenticação, banco criptografado, gestão de chaves e backup protegido ainda não estão implementados.
@@ -75,4 +76,4 @@ O repositório é público. Nunca versionar dados reais de associados, fotografi
 
 ## Próximos passos
 
-Completar serviços e repositórios, validar a tecnologia de banco criptografado e então avançar para persistência e autenticação. A fundação atual não deve ser usada para armazenar dados reais.
+Validar build e execução no ambiente de desenvolvimento, refinar os modelos a partir do legado e então avançar para prova de conceito de persistência criptografada e autenticação. A fundação atual não deve ser usada para armazenar dados reais.
