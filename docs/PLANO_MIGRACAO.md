@@ -1,7 +1,7 @@
 # Plano de migração — Carteira para Java/JavaFX
 
-**Versão:** 1.0 — planejamento  
-**Estado:** documentação criada; execução técnica não iniciada.
+**Versão:** 1.1  
+**Estado:** Etapa 2 iniciada; fundação inicial versionada em branch própria.
 
 ## Resultado esperado
 Aplicação desktop local JavaFX para cadastro mínimo e geração de carteirinhas, mantendo o escopo restrito e elevando a proteção dos dados.
@@ -19,13 +19,17 @@ Migração gradual. O legado continua preservado para consulta. Dados originais 
 - [ ] Revisão das pendências com responsáveis pelo uso.
 **Saída:** decisões registradas e pendências explícitas.
 
-### 2. Fundação Java/POO
-- Criar projeto Maven e configuração Java/JavaFX.
-- Criar pacotes, entidades e objetos de valor.
-- Definir interfaces de repositório e serviços.
-- Configurar JUnit e testes de domínio.
-- Preparar inicialização JavaFX sem dados reais.
-**Saída:** aplicação inicia e testes de domínio passam.
+### 2. Fundação Java/POO — em andamento
+- [x] Projeto Maven com Java 25 e dependências JavaFX.
+- [x] Estrutura inicial de pacotes e recursos FXML.
+- [x] Modelos iniciais Associado, Dependente, Endereco e Carteirinha.
+- [x] Inicialização JavaFX e tela principal provisória.
+- [x] JUnit 5 e testes iniciais de domínio.
+- [x] Workflow GitHub Actions para executar Maven verify com JDK 25.
+- [ ] Validar build e execução em ambiente com JDK 25/Maven.
+- [ ] Refinar os modelos após conferir integralmente os dados legados.
+- [ ] Definir interfaces de repositório e serviços sem acoplar a tecnologia de banco.
+**Saída:** aplicação inicia e testes de domínio passam em ambiente validado.
 
 ### 3. Persistência e segurança
 - Fazer prova de conceito do banco criptografado e driver JDBC.
@@ -86,4 +90,4 @@ Nenhum dado pode ser descartado silenciosamente.
 | Dados no Git | .gitignore, revisão e dados fictícios |
 
 ## Condição para avançar
-Revisar este planejamento. A escolha do banco/driver criptografado exige evidência técnica e de licenciamento.
+Validar compilação e execução da fundação JavaFX e revisar os modelos de domínio. A escolha do banco/driver criptografado exige evidência técnica e de licenciamento.
